@@ -1,0 +1,16 @@
+[package]
+name = "usbip-bridge"
+description = "A USB/IP server (protocol 1.1.1) that presents a usbredir device, so a USB/IP client (Linux vhci_hcd, usbip-win2) plugs it in locally"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+usbredir-guest = { path = "../usbredir" }
+
+[dev-dependencies]
+usbredir-guest = { path = "../usbredir", features = ["fake"] }

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Pre-commit gate: `cargo fmt --all --check`,
+# `cargo clippy --workspace --all-targets -- -D warnings` and
+# `cargo test --workspace --all-targets`. It checks and refuses the commit; it
+# does not rewrite the tree.
+#
+# A service whose tests must pass before anything is committed, not only in
+# CI: a failing test is caught on the machine that wrote it, before it is
+# pushed and its image built. `git commit --no-verify` skips it.
+#
+# Docs-only commits skip the compile. The gate runs when a staged file can
+# change what rustfmt, clippy or the tests would say: Rust sources, the
+# manifest and lock file, and the files tests read (resources, tests).
+#
+# Git runs it only when core.hooksPath is .githooks. In the devenv checkout,
+# `make rust-hooks` (also run by `make clone` and `make init`) sets that.
+# A standalone clone: `git config core.hooksPath .githooks`.
+# `git commit --no-verify` is the one bypass.
+set -euo pipefail
+
+if [[ -t 1 ]]; then
+	BOLD=$'\e[1m'; RED=$'\e[31m'; GREEN=$'\e[32m'; BLUE=$'\e[34m'; RESET=$'\e[0m'
+else
+	BOLD=""; RED=""; GREEN=""; BLUE=""; RESET=""
+fi
+
+step() { echo; echo "${BOLD}${BLUE}==> $*${RESET}"; }
+ok()   { echo "${GREEN}✓${RESET} $*"; }
+die()  { echo "${RED}✗${RESET} $*" >&2; exit 1; }
+
+files=()
+diff_out="$(git diff --cached --name-only --diff-filter=ACMD -- '*.rs' 'Cargo.toml' 'Cargo.lock' 'rustfmt.toml' 'rust-toolchain.toml' 'resources/' 'tests/')"
+while IFS= read -r line; do
+	[[ -n "$line" ]] && files+=("$line")
+done <<< "$diff_out"
+
+if [[ ${#files[@]} -eq 0 ]]; then
+	exit 0
+fi
+
+# Toolchain. A plain `git commit` has none of the Makefile's environment: the
+# first `cargo` on PATH may be Homebrew's, which ignores rustup, and rustup's
+# default may be older than this project's `rust-version`. Either stops both
+# checks at "requires rustc X" on a tree that is fine. So prefer rustup's
+# cargo, and when nothing has chosen a toolchain (no RUSTUP_TOOLCHAIN, no
+# rust-toolchain file) and the default is too old, use the newest installed
+# one that matches `rust-version`.
+if [[ -x "${HOME}/.cargo/bin/cargo" ]]; then
+	PATH="${HOME}/.cargo/bin:${PATH}"
+fi
+if [[ -z "${RUSTUP_TOOLCHAIN:-}" && ! -f rust-toolchain.toml && ! -f rust-toolchain ]] \
+	&& command -v rustup >/dev/null 2>&1 && [[ -f Cargo.toml ]]; then
+	want="$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml | head -n 1)"
+	have="$(cargo --version 2>/dev/null | awk '{print $2}')"
+	if [[ -n "$want" && -n "$have" && "$(printf '%s\n%s\n' "$want" "$have" | sort -V | head -n 1)" != "$want" ]]; then
+		pick="$(rustup toolchain list | awk '{print $1}' | grep -E "^${want//./\\.}(\.[0-9]+)?-" | sort -V | tail -n 1 || true)"
+		[[ -n "$pick" ]] || die "this project needs Rust ${want} and rustup has only ${have}: rustup toolchain install ${want} --component clippy rustfmt"
+		export RUSTUP_TOOLCHAIN="$pick"
+	fi
+fi
+
+# A compile cache. Each repository and each worktree has its own `target/`,
+# so without one a fresh clone, a new worktree, `cargo clean` or a Rainier
+# bump compiles every dependency from scratch — measured at half an hour on
+# a laptop. sccache keeps compiled crates in one cache shared by every Rust
+# repository on the machine, so those rebuilds become cache hits. On macOS
+# it is installed with Homebrew the first time it is missing; elsewhere it is
+# used when present. An install that fails, or a machine without it, still
+# commits — just without the cache. RUSTC_WRAPPER already set is respected.
+if [[ -z "${RUSTC_WRAPPER:-}" ]]; then
+	if ! command -v sccache >/dev/null 2>&1 && [[ "$(uname -s)" == "Darwin" ]] \
+		&& command -v brew >/dev/null 2>&1; then
+		step "brew install sccache (once: a compile cache for every Rust repository here)"
+		if brew install sccache >/dev/null 2>&1; then
+			ok "sccache installed"
+		else
+			echo "could not install sccache; building without a compile cache"
+		fi
+	fi
+	if command -v sccache >/dev/null 2>&1; then
+		export RUSTC_WRAPPER=sccache
+	fi
+fi
+
+command -v cargo >/dev/null 2>&1 || die "missing required command: cargo"
+
+step "cargo fmt --all --check"
+cargo fmt --all --check
+ok "fmt clean"
+
+step "cargo clippy --workspace --all-targets -- -D warnings"
+cargo clippy --workspace --all-targets -- -D warnings
+ok "clippy clean"
+
+step "cargo test --workspace --all-targets"
+cargo test --workspace --all-targets --quiet || die "tests failed: the commit is refused (git commit --no-verify skips this)"
+ok "tests pass"

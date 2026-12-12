@@ -1,0 +1,11 @@
+apiVersion: v2
+name: atomic-usb-remote
+description: Gateway that lets remote Windows, Linux and Mac computers attach USB devices published by atomic-usb, as if plugged in locally.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/safewords/atomic-usb-remote
+sources:
+  - https://github.com/safewords/atomic-usb-remote
+keywords: [usb, usbip, usbredir, atomic-usb]

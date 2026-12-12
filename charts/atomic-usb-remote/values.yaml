@@ -1,0 +1,48 @@
+image:
+  repository: ghcr.io/safewords/atomic-usb-remote-gateway
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Install into the same namespace as atomic-usb: claims are created there, and the gateway reads
+# atomic-usb's pre-shared key to talk to its exporters.
+atomicUsb:
+  # Secret holding atomic-usb's key under `psk` (atomic-usb's default is <release>-psk).
+  pskSecretName: atomic-usb-psk
+
+# Which computers may connect, and which devices each may attach. Each token is stored only as
+# its SHA-256: `printf %s "$TOKEN" | sha256sum`.
+#   computers:
+#     - name: front-desk
+#       tokenSha256: 9f86d0...
+#       devices: ["usb-04f9-*"]
+computers: []
+# Or keep the list in your own Secret (key `computers.yaml`) and leave `computers` empty.
+existingComputersSecret: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The attach endpoint is a WebSocket; Traefik passes those through without extra settings.
+ingress:
+  enabled: false
+  className: traefik
+  host: ""
+  annotations: {}
+  # TLS is terminated in front of the cluster (Cloudflare); add a secret here if it is not.
+  tls: []
+
+logging:
+  format: json
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 256Mi }
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podLabels: {}
+podAnnotations: {}

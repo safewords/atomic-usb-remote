@@ -1,0 +1,76 @@
+name: Helm chart
+
+# The chart is versioned and released independently of the application: bump `version` in
+# charts/atomic-usb-remote/Chart.yaml and merge to main to publish it to
+#   - the Helm repository on the gh-pages branch, served from
+#     https://raw.githubusercontent.com/<owner>/<repo>/gh-pages (chart packages are release assets)
+#   - oci://ghcr.io/<owner>/charts/atomic-usb-remote
+on:
+  push:
+    branches: [main]
+    paths:
+      - "charts/**"
+      - ".github/workflows/chart.yml"
+  pull_request:
+    paths:
+      - "charts/**"
+      - ".github/workflows/chart.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: safewords-runners
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+      - name: Lint
+        run: helm lint --strict charts/atomic-usb-remote
+      - name: Render and validate manifests
+        run: |
+          helm template atomic-usb-remote charts/atomic-usb-remote --namespace atomic-usb > rendered.yaml
+          helm template atomic-usb-remote charts/atomic-usb-remote --namespace atomic-usb \
+            --set ingress.enabled=true,ingress.host=usb.example.com,existingComputersSecret=mine > rendered-alt.yaml
+          curl -fsSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar -xz kubeconform
+          ./kubeconform -strict -summary rendered.yaml rendered-alt.yaml
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: lint
+    runs-on: safewords-runners
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Publish to the Helm repository (gh-pages branch)
+        uses: helm/chart-releaser-action@v1.7.0
+        with:
+          charts_dir: charts
+          skip_existing: true
+          mark_as_latest: false
+        env:
+          CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CR_RELEASE_NAME_TEMPLATE: "chart-{{ .Name }}-{{ .Version }}"
+      - name: Publish to GHCR (OCI)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          version="$(helm show chart charts/atomic-usb-remote | awk '/^version:/ {print $2}')"
+          echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          if helm show chart "oci://ghcr.io/${owner}/charts/atomic-usb-remote" --version "$version" >/dev/null 2>&1; then
+            echo "atomic-usb-remote ${version} is already published"
+            exit 0
+          fi
+          helm package charts/atomic-usb-remote --destination oci-package
+          helm push "oci-package/atomic-usb-remote-${version}.tgz" "oci://ghcr.io/${owner}/charts"

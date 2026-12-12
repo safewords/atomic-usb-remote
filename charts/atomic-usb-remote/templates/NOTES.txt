@@ -1,0 +1,7 @@
+The gateway needs atomic-usb 0.3.0 or later (external claims) in {{ .Release.Namespace }}, with its CRDs
+applied by hand after upgrading (Helm does not upgrade CRDs).
+
+On each computer:
+  atomic-usb-remote login --gateway https://{{ default "<gateway host>" .Values.ingress.host }}
+  atomic-usb-remote list
+  atomic-usb-remote attach <device>

@@ -1,0 +1,43 @@
+[package]
+name = "atomic-usb-remote-gateway"
+description = "In-cluster gateway that lends USB devices published by atomic-usb to remote computers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "atomic-usb-remote-gateway"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+api = { package = "atomic-usb-remote-api", path = "../crates/api" }
+axum = { version = "0.8", features = ["ws"] }
+clap = { version = "4", features = ["derive", "env"] }
+futures = "0.3"
+hex.workspace = true
+k8s-openapi = { version = "0.28", features = ["latest"] }
+kube = { version = "4.2", default-features = false, features = ["client", "config", "rustls-tls", "ring"] }
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml = "0.9"
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+usbredir-guest = { path = "../crates/usbredir" }
+
+[dev-dependencies]
+tempfile = "3"
+tokio-tungstenite = "0.30"
+usbredir-guest = { path = "../crates/usbredir", features = ["fake"] }
+hex.workspace = true
+sha2.workspace = true
+futures = "0.3"

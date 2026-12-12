@@ -1,0 +1,13 @@
+[package]
+name = "atomic-usb-remote-api"
+description = "Types shared by the atomic-usb-remote gateway and its client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
