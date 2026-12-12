@@ -1,7 +1,12 @@
 The gateway needs atomic-usb 0.3.0 or later (external claims) in {{ .Release.Namespace }}, with its CRDs
 applied by hand after upgrading (Helm does not upgrade CRDs).
+{{- if .Values.tls.enabled }}
+
+Agents pin the gateway's certificate at login. Its fingerprint, to compare with what `login` shows:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "aur.tlsSecret" . }} -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256
+{{- end }}
 
 On each computer:
-  atomic-usb-remote login --gateway https://{{ default "<gateway host>" .Values.ingress.host }}
+  atomic-usb-remote login --gateway https://{{ default "<gateway address>" (first (concat .Values.tls.dnsNames (list .Values.ingress.host))) }}
   atomic-usb-remote list
   atomic-usb-remote attach <device>

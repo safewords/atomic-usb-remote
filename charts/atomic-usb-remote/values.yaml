@@ -21,11 +21,39 @@ computers: []
 # Or keep the list in your own Secret (key `computers.yaml`) and leave `computers` empty.
 existingComputersSecret: ""
 
+# How computers reach the gateway. Two shapes:
+#
+# - On the LAN only (the default here): a LoadBalancer Service with its own address, serving
+#   HTTPS itself with the certificate below, which agents pin at `login`. Nothing is published to
+#   the internet. Name the address on the LAN however you name things (mDNS, a DNS record).
+# - Public: `tls.enabled: false`, ClusterIP, and the ingress below behind something that
+#   terminates TLS with a publicly trusted certificate.
 service:
   type: ClusterIP
-  port: 80
+  port: 443
+  # LoadBalancer only: a pinned address (e.g. a MetalLB one), so the name for it stays right.
+  loadBalancerIP: ""
+  # LoadBalancer only: who may connect, enforced by kube-proxy (or its replacement).
+  loadBalancerSourceRanges: []
+  # IPv4 only by default: a dual-stack pool can hand out a globally routable IPv6 address.
+  ipFamilyPolicy: SingleStack
+  ipFamilies: [IPv4]
+  annotations: {}
+
+# The gateway serves HTTPS itself. With `generate`, the chart makes a self-signed certificate
+# once (10 years) and keeps it across upgrades and uninstalls, so its fingerprint, which agents
+# pin, does not change. Or bring your own Secret (keys tls.crt and tls.key).
+tls:
+  enabled: true
+  generate: true
+  existingSecret: ""
+  # Names and addresses in the certificate. Agents pin the fingerprint rather than checking
+  # names, so these are for other clients and for people reading the certificate.
+  dnsNames: []
+  ipAddresses: []
 
 # The attach endpoint is a WebSocket; Traefik passes those through without extra settings.
+# For the public shape only (`tls.enabled: false`).
 ingress:
   enabled: false
   className: traefik

@@ -16,6 +16,7 @@ mod gateway;
 mod host;
 mod service;
 mod supervisor;
+mod tls;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -41,6 +42,10 @@ enum Command {
     Login {
         #[arg(long)]
         gateway: String,
+        /// The gateway certificate's SHA-256 fingerprint, for a gateway with a self-signed
+        /// certificate. Without it, `login` shows the fingerprint and asks.
+        #[arg(long)]
+        fingerprint: Option<String>,
     },
     /// List the devices this computer may attach.
     List,
@@ -73,7 +78,8 @@ enum ServiceAction {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "info,rustls_platform_verifier=off".into());
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
@@ -98,13 +104,20 @@ fn main() -> anyhow::Result<()> {
 
 async fn command(command: Command, path: PathBuf) -> anyhow::Result<()> {
     match command {
-        Command::Login { gateway } => {
+        Command::Login { gateway, fingerprint } => {
+            let gateway = gateway.trim_end_matches('/').to_string();
+            gateway::check_url(&gateway).map_err(anyhow::Error::msg)?;
+            let fingerprint = match fingerprint {
+                Some(f) => tls::normalize(&f).context("--fingerprint is not a SHA-256 fingerprint")?,
+                None => pin_if_untrusted(&gateway).await?,
+            };
             eprint!("Token for this computer: ");
             std::io::stderr().flush()?;
             let mut token = String::new();
             std::io::stdin().lock().read_line(&mut token)?;
             let mut config = Config::load(&path)?;
-            config.gateway = gateway.trim_end_matches('/').to_string();
+            config.gateway = gateway;
+            config.fingerprint = fingerprint;
             config.token = token.trim().to_string();
             let devices = gateway::list(&config)
                 .await
@@ -221,4 +234,39 @@ async fn command(command: Command, path: PathBuf) -> anyhow::Result<()> {
         },
     }
     Ok(())
+}
+
+/// For an `https://` gateway whose certificate the system does not trust (a self-signed one on
+/// the LAN): shows its fingerprint and asks whether to pin it. Empty when no pin is needed.
+async fn pin_if_untrusted(gateway: &str) -> anyhow::Result<String> {
+    let Some(rest) = gateway.strip_prefix("https://") else {
+        return Ok(String::new());
+    };
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap()),
+        _ => (authority.to_string(), 443),
+    };
+    let system = tls::client_config("")?;
+    let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
+        .await
+        .with_context(|| format!("connecting to {host}:{port}"))?;
+    let name = rustls::pki_types::ServerName::try_from(host.clone()).context("gateway host name")?;
+    if tokio_rustls::TlsConnector::from(system)
+        .connect(name, tcp)
+        .await
+        .is_ok()
+    {
+        return Ok(String::new());
+    }
+    let seen = tls::peek_fingerprint(&host, port).await?;
+    eprintln!("The gateway's certificate is not one this computer trusts (expected on the LAN). Its fingerprint:");
+    eprintln!("  {seen}");
+    eprintln!("It must match what the cluster reports (`helm status atomic-usb-remote -n atomic-usb` shows how).");
+    eprint!("Trust this certificate? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    anyhow::ensure!(matches!(answer.trim(), "y" | "Y" | "yes"), "not trusted; nothing saved");
+    Ok(seen)
 }

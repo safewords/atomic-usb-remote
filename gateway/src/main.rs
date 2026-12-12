@@ -34,6 +34,12 @@ struct Args {
         default_value = "/etc/atomic-usb-remote/computers.yaml"
     )]
     computers_file: PathBuf,
+    /// Serve HTTPS with this certificate (PEM) and the key below. Without them, plain HTTP, for
+    /// running behind something that terminates TLS.
+    #[arg(long, env = "GATEWAY_TLS_CERT", requires = "tls_key")]
+    tls_cert: Option<PathBuf>,
+    #[arg(long, env = "GATEWAY_TLS_KEY", requires = "tls_cert")]
+    tls_key: Option<PathBuf>,
     #[arg(long, env = "GATEWAY_LOG_FORMAT", default_value = "text")]
     log_format: String,
 }
@@ -70,13 +76,38 @@ async fn main() -> anyhow::Result<()> {
         ping_every: Duration::from_secs(25),
     });
 
-    let listener = tokio::net::TcpListener::bind(args.listen).await?;
-    info!(listen = %args.listen, namespace = %args.namespace, "gateway listening");
-    axum::serve(listener, http::router(app))
-        .with_graceful_shutdown(async {
-            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
-            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
-        })
-        .await?;
+    let shutdown = async {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
+        tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+    };
+    let router = http::router(app);
+    match (&args.tls_cert, &args.tls_key) {
+        (Some(cert), Some(key)) => {
+            // ring rather than aws-lc-rs: kube already brings ring, and the agent builds on Windows
+            // without a C toolchain beyond MSVC. Its only gap is post-quantum key exchange.
+            #[allow(deprecated, reason = "ring lacks post-quantum key exchange; see above")]
+            let provider = rustls::crypto::ring::default_provider();
+            let _ = provider.install_default();
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key)
+                .await
+                .with_context(|| format!("loading {} and {}", cert.display(), key.display()))?;
+            let handle = axum_server::Handle::new();
+            let stopper = handle.clone();
+            tokio::spawn(async move {
+                shutdown.await;
+                stopper.graceful_shutdown(Some(Duration::from_secs(10)));
+            });
+            info!(listen = %args.listen, namespace = %args.namespace, "gateway listening (HTTPS)");
+            axum_server::bind_rustls(args.listen, tls)
+                .handle(handle)
+                .serve(router.into_make_service())
+                .await?;
+        }
+        _ => {
+            let listener = tokio::net::TcpListener::bind(args.listen).await?;
+            info!(listen = %args.listen, namespace = %args.namespace, "gateway listening (HTTP)");
+            axum::serve(listener, router).with_graceful_shutdown(shutdown).await?;
+        }
+    }
     Ok(())
 }

@@ -39,7 +39,10 @@ pub async fn list(config: &Config) -> anyhow::Result<Vec<DeviceSummary>> {
     config.require_login()?;
     check_url(&config.gateway).map_err(anyhow::Error::msg)?;
     let url = format!("{}/v1/devices", config.gateway.trim_end_matches('/'));
-    let response = reqwest::Client::new()
+    let tls = crate::tls::client_config(&config.fingerprint)?;
+    let response = reqwest::Client::builder()
+        .use_preconfigured_tls((*tls).clone())
+        .build()?
         .get(&url)
         .bearer_auth(&config.token)
         .timeout(Duration::from_secs(30))
@@ -96,7 +99,10 @@ pub async fn attach(config: &Config, device: &str, progress: impl Fn(String)) ->
             .parse()
             .map_err(|_| AttachError::Permanent("the token is not a valid header value".into()))?,
     );
-    let (mut ws, _) = tokio_tungstenite::connect_async(request).await.map_err(|e| match e {
+    let tls = crate::tls::client_config(&config.fingerprint).map_err(|e| AttachError::Permanent(format!("{e:#}")))?;
+    let connector = tokio_tungstenite::Connector::Rustls(tls);
+    let connecting = tokio_tungstenite::connect_async_tls_with_config(request, None, false, Some(connector));
+    let (mut ws, _) = connecting.await.map_err(|e| match e {
         tokio_tungstenite::tungstenite::Error::Http(r) if matches!(r.status().as_u16(), 401 | 403 | 404) => {
             let body = r
                 .body()

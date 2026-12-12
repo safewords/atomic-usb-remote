@@ -14,6 +14,10 @@ pub struct Config {
     pub gateway: String,
     #[serde(default)]
     pub token: String,
+    /// SHA-256 of the gateway's certificate, pinned at login, for a gateway with a self-signed
+    /// certificate (on the LAN). Empty: the system's trust store decides.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fingerprint: String,
     /// Devices to keep attached, by `UsbDevice` name.
     #[serde(default, rename = "attach")]
     pub attachments: Vec<Attachment>,
@@ -104,6 +108,7 @@ mod tests {
         let config = Config {
             gateway: "https://usb.example.com".into(),
             token: "t".into(),
+            fingerprint: String::new(),
             attachments: vec![Attachment {
                 device: "usb-04f9-0042-x".into(),
             }],

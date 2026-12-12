@@ -17,12 +17,14 @@ path = "src/main.rs"
 anyhow.workspace = true
 api = { package = "atomic-usb-remote-api", path = "../crates/api" }
 axum = { version = "0.8", features = ["ws"] }
+axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures = "0.3"
 hex.workspace = true
 k8s-openapi = { version = "0.28", features = ["latest"] }
 kube = { version = "4.2", default-features = false, features = ["client", "config", "rustls-tls", "ring"] }
 rand.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml = "0.9"

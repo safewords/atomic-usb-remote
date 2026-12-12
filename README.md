@@ -15,8 +15,9 @@ through its normal driver, a scanner scans, a security key signs.
   at a time. The gateway leases a device for a computer with an *external* claim (atomic-usb
   0.3.0+), so a device is used by a VM or a remote computer, never both.
 - **The gateway** (in the cluster) authenticates computers, leases devices for them, and relays
-  the device's usbredir stream over a WebSocket, so it works through an ordinary HTTPS ingress
-  (and through Cloudflare: it pings every 25 s).
+  the device's usbredir stream over a WebSocket over TLS: on the LAN with its own certificate,
+  which agents pin, or behind an ordinary HTTPS ingress (it pings every 25 s, under proxies' idle
+  limits).
 - **The agent** (on the computer) runs as a service, keeps the devices you chose attached, and
   re-attaches them when they come back: replugged, moved to another node, released by whoever
   held them, or after the network dropped.
@@ -49,27 +50,35 @@ security keys, label printers, card readers).
    TOKEN=$(openssl rand -base64 32); echo "$TOKEN"; printf %s "$TOKEN" | sha256sum
    ```
 
-3. The gateway, in atomic-usb's namespace:
+3. The gateway, in atomic-usb's namespace. On the LAN only (nothing published to the internet):
+   its own LoadBalancer address, IPv4 only, and a self-signed certificate the chart generates once
+   and keeps, which agents pin at `login`:
 
    ```yaml
    # values.yaml
-   ingress: { enabled: true, host: usb.example.com }
-   computers:
-     - name: front-desk
-       tokenSha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
-       devices: ["usb-04f9-*"]          # globs over UsbDevice names; none by default
+   service:
+     type: LoadBalancer
+     annotations: { metallb.io/loadBalancerIPs: 10.0.69.9 }
+     loadBalancerSourceRanges: [10.0.0.0/16]
+   tls:
+     dnsNames: [usb.local]
+     ipAddresses: [10.0.69.9]
+   existingComputersSecret: atomic-usb-remote-computers   # or list `computers:` here
    ```
 
    ```bash
    helm install atomic-usb-remote oci://ghcr.io/safewords/charts/atomic-usb-remote -n atomic-usb -f values.yaml
    ```
 
+   Then give the address a name on the LAN (`usb.local` by mDNS, or a DNS record). For a public
+   gateway instead: `tls.enabled: false` and `ingress.enabled: true` behind a TLS-terminating proxy.
+
 ## On each computer
 
 Windows: install usbip-win2, then run in an administrator terminal. Linux: `apt install usbip`.
 
 ```
-atomic-usb-remote login --gateway https://usb.example.com      # paste the token
+atomic-usb-remote login --gateway https://usb.local    # compare the fingerprint, then paste the token
 atomic-usb-remote service install
 atomic-usb-remote list
 atomic-usb-remote attach usb-04f9-0042-e78123

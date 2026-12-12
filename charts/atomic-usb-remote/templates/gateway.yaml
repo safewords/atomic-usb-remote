@@ -61,16 +61,26 @@ spec:
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: POD_UID
               valueFrom: { fieldRef: { fieldPath: metadata.uid } }
+            - name: GATEWAY_COMPUTERS_FILE
+              value: /etc/atomic-usb-remote/computers/computers.yaml
             - name: GATEWAY_LOG_FORMAT
               value: {{ .Values.logging.format | quote }}
+            {{- if .Values.tls.enabled }}
+            - name: GATEWAY_LISTEN
+              value: "0.0.0.0:8443"
+            - name: GATEWAY_TLS_CERT
+              value: /etc/atomic-usb-remote/tls/tls.crt
+            - name: GATEWAY_TLS_KEY
+              value: /etc/atomic-usb-remote/tls/tls.key
+            {{- end }}
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: {{ ternary 8443 8080 .Values.tls.enabled }}
           readinessProbe:
-            httpGet: { path: /healthz, port: http }
+            httpGet: { path: /healthz, port: http, scheme: {{ ternary "HTTPS" "HTTP" .Values.tls.enabled }} }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: http }
+            httpGet: { path: /healthz, port: http, scheme: {{ ternary "HTTPS" "HTTP" .Values.tls.enabled }} }
             periodSeconds: 20
             failureThreshold: 6
           lifecycle:
@@ -80,7 +90,10 @@ spec:
                 seconds: 10
           volumeMounts:
             - { name: psk, mountPath: /etc/atomic-usb, readOnly: true }
-            - { name: computers, mountPath: /etc/atomic-usb-remote, readOnly: true }
+            - { name: computers, mountPath: /etc/atomic-usb-remote/computers, readOnly: true }
+            {{- if .Values.tls.enabled }}
+            - { name: tls, mountPath: /etc/atomic-usb-remote/tls, readOnly: true }
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
@@ -96,6 +109,11 @@ spec:
         - name: computers
           secret:
             secretName: {{ include "aur.computersSecret" . }}
+        {{- if .Values.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ include "aur.tlsSecret" . }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -116,12 +134,28 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "aur.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: {{ .Values.service.type }}
+  ipFamilyPolicy: {{ .Values.service.ipFamilyPolicy }}
+  ipFamilies:
+    {{- toYaml .Values.service.ipFamilies | nindent 4 }}
+  {{- if eq .Values.service.type "LoadBalancer" }}
+  {{- with .Values.service.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  {{- with .Values.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
   selector:
     {{- include "aur.selectorLabels" . | nindent 4 }}
   ports:
-    - name: http
+    - name: {{ ternary "https" "http" .Values.tls.enabled }}
       port: {{ .Values.service.port }}
       targetPort: http
 {{- if .Values.ingress.enabled }}

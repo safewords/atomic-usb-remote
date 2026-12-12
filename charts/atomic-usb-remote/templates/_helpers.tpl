@@ -18,3 +18,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "aur.computersSecret" -}}
 {{- default (printf "%s-computers" (include "aur.fullname" .)) .Values.existingComputersSecret }}
 {{- end }}
+
+{{- define "aur.tlsSecret" -}}
+{{- default (printf "%s-tls" (include "aur.fullname" .)) .Values.tls.existingSecret }}
+{{- end }}

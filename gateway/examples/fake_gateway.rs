@@ -79,7 +79,28 @@ async fn main() {
         computers: Computers::new(computers.into()).unwrap(),
         ping_every: Duration::from_secs(25),
     });
-    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
-    eprintln!("fake_gateway: listening on {addr}");
-    axum::serve(listener, router(app)).await.unwrap();
+    // FAKE_GATEWAY_TLS=cert.pem:key.pem serves HTTPS, as the real gateway does on the LAN.
+    match std::env::var("FAKE_GATEWAY_TLS")
+        .ok()
+        .and_then(|v| v.split_once(':').map(|(c, k)| (c.to_string(), k.to_string())))
+    {
+        Some((cert, key)) => {
+            #[allow(deprecated, reason = "as the gateway")]
+            let provider = rustls::crypto::ring::default_provider();
+            let _ = provider.install_default();
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key)
+                .await
+                .unwrap();
+            eprintln!("fake_gateway: listening on https://{addr}");
+            axum_server::bind_rustls(addr.parse::<std::net::SocketAddr>().unwrap(), tls)
+                .serve(router(app).into_make_service())
+                .await
+                .unwrap();
+        }
+        None => {
+            let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+            eprintln!("fake_gateway: listening on {addr}");
+            axum::serve(listener, router(app)).await.unwrap();
+        }
+    }
 }

@@ -1,0 +1,25 @@
+{{- if and .Values.tls.enabled .Values.tls.generate (not .Values.tls.existingSecret) }}
+{{- $name := include "aur.tlsSecret" . }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aur.labels" . | nindent 4 }}
+  annotations:
+    # Agents pin this certificate: keep it when the release is uninstalled or reinstalled.
+    helm.sh/resource-policy: keep
+type: kubernetes.io/tls
+data:
+{{- if $existing }}
+  tls.crt: {{ index $existing.data "tls.crt" }}
+  tls.key: {{ index $existing.data "tls.key" }}
+{{- else }}
+{{- $cn := default "atomic-usb-remote" (first .Values.tls.dnsNames) }}
+{{- $cert := genSelfSignedCert $cn .Values.tls.ipAddresses .Values.tls.dnsNames 3650 }}
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+{{- end }}
+{{- end }}

@@ -140,7 +140,10 @@ impl Controller {
         let raw = unsafe { aur_hci_create(callbacks, speed, error.as_mut_ptr(), error.len()) };
         if raw.is_null() {
             // SAFETY: the shim wrote a NUL-terminated message into the buffer.
-            let message = unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned();
+            let message = unsafe { CStr::from_ptr(error.as_ptr()) }
+                .to_string_lossy()
+                .trim_end_matches('.')
+                .to_string();
             anyhow::bail!(
                 "could not create the virtual USB host controller: {message}. This build needs the {ENTITLEMENT} entitlement; see docs/macos.md"
             );
