@@ -27,12 +27,12 @@ through its normal driver, a scanner scans, a security key signs.
 |---|---|---|
 | Windows 10/11 x64, ARM64 | The agent is a USB/IP server on loopback; [usbip-win2](https://github.com/vadimgrn/usbip-win2) (Microsoft-signed drivers) attaches it | Built; install usbip-win2 first |
 | Linux | Same, with the kernel's `vhci_hcd` and `usbip` | Verified against a real kernel (below) |
-| macOS 12+ | Apple's user-mode host controller, `IOUSBHostControllerInterface` | **Not built.** Needs the `com.apple.developer.usb.host-controller-interface` entitlement, which Apple grants per developer team on request |
+| macOS | Apple's user-mode USB host controller, `IOUSBHostControllerInterface` | Built, not yet run. Needs Apple's `com.apple.developer.usb.host-controller-interface` entitlement, or a development Mac with entitlement checks relaxed: [docs/macos.md](docs/macos.md) |
 
 macOS has no USB/IP client, and a kernel extension is not an option on current macOS. The only
 supported way to make a remote device appear on its USB bus is a user-mode host controller, which
-Apple gates behind an entitlement. Until it is granted the agent on a Mac can `list` but not
-`attach`; `atomic-usb-remote doctor` says so.
+Apple restricts to developer teams it grants an entitlement to. `atomic-usb-remote doctor` says
+whether a Mac can run it.
 
 Isochronous transfers (webcams, audio interfaces) are not bridged yet; everything with
 control, bulk and interrupt endpoints is (printers, scanners, serial adapters, storage, HID,

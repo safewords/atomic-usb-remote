@@ -32,5 +32,8 @@ usbip-bridge = { path = "../crates/usbip" }
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
 
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 tempfile = "3"

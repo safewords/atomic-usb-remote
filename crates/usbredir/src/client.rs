@@ -242,17 +242,62 @@ impl Device {
             self.shared.pending.lock().unwrap().remove(&id);
             return Err(err);
         }
+        // Dropping this future before the reply (a caller that gave up) cancels on the host.
+        let mut guard = CancelOnDrop {
+            shared: Some(self.shared.clone()),
+            id,
+        };
         let reply = match limit {
             None => rx.await,
             Some(limit) => match tokio::time::timeout(limit, rx).await {
                 Ok(reply) => reply,
                 Err(_) => {
+                    guard.shared = None;
                     self.cancel(id).await;
                     return Err(Error::Timeout(limit));
                 }
             },
         };
+        guard.shared = None;
         reply.map_err(|_| Error::Disconnected)
+    }
+
+    /// A control transfer on endpoint 0 given as its SETUP packet, the way a host controller
+    /// sees it. The standard requests that change device state go through usbredir's own packets
+    /// (as QEMU does), because the host must know about them; SET_ADDRESS is answered here, since
+    /// the device already has an address on the far side. Returns the IN data (empty for OUT).
+    pub async fn standard_control(&self, setup: [u8; 8], data: Vec<u8>, limit: Duration) -> Result<Vec<u8>> {
+        let request_type = setup[0];
+        let request = setup[1];
+        let value = u16::from_le_bytes([setup[2], setup[3]]);
+        let index = u16::from_le_bytes([setup[4], setup[5]]);
+        let length = u16::from_le_bytes([setup[6], setup[7]]);
+        match (request_type, request) {
+            (0x00, 0x05) => Ok(Vec::new()),
+            (0x00, 0x09) => self.set_configuration(value as u8).await.map(|_| Vec::new()),
+            (0x80, 0x08) => self.get_configuration().await.map(|c| vec![c]),
+            (0x01, 0x0b) => self.set_alt_setting(index as u8, value as u8).await.map(|_| Vec::new()),
+            (0x81, 0x0a) => self.get_alt_setting(index as u8).await.map(|a| vec![a]),
+            _ => {
+                let mut reply = self
+                    .control(request_type, request, value, index, length, data, limit)
+                    .await?;
+                reply.truncate(length as usize);
+                Ok(reply)
+            }
+        }
+    }
+
+    /// Writes one interrupt OUT transfer; returns how many bytes the device took.
+    pub async fn interrupt_out(&self, endpoint: u8, data: Vec<u8>, limit: Option<Duration>) -> Result<u32> {
+        let mut header = vec![endpoint & 0x7f, 0];
+        header.extend((data.len() as u16).to_le_bytes());
+        let reply = self.request(ty::INTERRUPT_PACKET, header, data, limit).await?;
+        check(*reply.header.get(1).unwrap_or(&255))?;
+        Ok(reply
+            .header
+            .get(2..4)
+            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32))
     }
 
     /// Asks the host to cancel an outstanding data packet. The host still answers the packet
@@ -365,6 +410,28 @@ impl Device {
         tokio::time::timeout(limit, rx.wait_for(|info| pred(info)))
             .await
             .is_ok_and(|r| r.is_ok())
+    }
+}
+
+struct CancelOnDrop {
+    shared: Option<Arc<Shared>>,
+    id: u64,
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        let Some(shared) = self.shared.take() else { return };
+        if shared.pending.lock().unwrap().remove(&self.id).is_none() {
+            return;
+        }
+        let id = self.id;
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let mut writer = shared.writer.lock().await;
+                let cancel = RawPacket::new(ty::CANCEL_DATA_PACKET, id, vec![], vec![]);
+                let _ = proto::write_packet(&mut *writer, &shared.caps, &cancel).await;
+            });
+        }
     }
 }
 

@@ -113,6 +113,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "atomic-usb-remote-api",
+ "cc",
  "clap",
  "futures",
  "reqwest",
