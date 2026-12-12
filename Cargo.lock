@@ -118,7 +118,7 @@ checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
 
 [[package]]
 name = "atomic-usb-remote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "atomic-usb-remote-api",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-usb-remote-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-usb-remote-gateway"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "atomic-usb-remote-api",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "usbip-bridge"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror",
  "tokio",
@@ -2561,7 +2561,7 @@ dependencies = [
 
 [[package]]
 name = "usbredir-guest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "hmac",
