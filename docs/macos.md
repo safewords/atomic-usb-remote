@@ -93,8 +93,18 @@ Not supported: isochronous endpoints (webcams, audio), and USB 3 streams.
   IOUSBHost.framework, and an unsigned build fails cleanly with the entitlement message.
 - With the checks still enforced, macOS kills the ad hoc signed build at launch (exit 137), as
   expected.
-- **Not yet run with the entitlement.** The parts most likely to need adjusting on first run are
-  how the ring's control-transfer messages want to be completed (which message carries the
-  status and length), and what a paused endpoint's in-flight transfer should report. The shim
-  logs every command at debug level (`RUST_LOG=atomic_usb_remote::host::macos=debug`) for this.
+
+- 2026-12-11, on this dev Mac (SIP off, `amfi_get_out_of_my_way=1`), against the production
+  gateway on the LAN: a Zebra GK420t on a cluster node enumerated fully (descriptors, strings,
+  SET_CONFIGURATION, bulk endpoints created). It showed in System Information under
+  `AppleUSBUserHCI`, and CUPS listed it as
+  `usb://Zebra%20Technologies/ZTC%20GK420t?serial=29J212402352`. Printing to it was not tried.
+- What the kernel needs, learned from that run:
+  - SETUP and STATUS stages complete with length 0. Only the data stage carries a length;
+    a STATUS completion with a length halts the endpoint.
+  - On EndpointPause, send no completion for the transfer in flight. Inventing an EndpointStopped
+    completion is answered with a controller exception, type 11 (ProtocolError), and the
+    controller is torn down.
+
+  The shim logs every command at debug level (`RUST_LOG=atomic_usb_remote::host::macos=debug`).
 - Oldest macOS it works on: unknown. The SDK headers date the class to 2020.

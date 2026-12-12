@@ -260,7 +260,9 @@ async fn perform(
     if let Some(setup) = setup {
         let input = setup[0] & 0x80 != 0;
         let out_length = out.len() as u32;
-        return match device.standard_control(setup, out, CONTROL_TIMEOUT).await {
+        let result = device.standard_control(setup, out, CONTROL_TIMEOUT).await;
+        tracing::debug!(setup = %hex::encode(setup), result = ?result.as_ref().map(hex::encode), "control transfer");
+        return match result {
             Ok(data) => (STATUS_SUCCESS, input, data, out_length),
             Err(err) => (status_of(&err), input, Vec::new(), 0),
         };
@@ -279,6 +281,7 @@ async fn perform(
         (ep_type::INTERRUPT, true) => interrupt_in(device, interrupts, endpoint).await.map(|d| (d, 0)),
         _ => return (STATUS_BAD_ARGUMENT, input, Vec::new(), 0),
     };
+    tracing::debug!(endpoint, ok = result.is_ok(), err = ?result.as_ref().err(), "transfer");
     match result {
         Ok((data, out_length)) => (STATUS_SUCCESS, input, data, out_length),
         Err(err) => (status_of(&err), input, Vec::new(), 0),

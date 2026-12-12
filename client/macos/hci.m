@@ -237,23 +237,14 @@ static void InterestHandler(void *refCon, io_service_t service, uint32_t message
     if (TypeOf(command) == IOUSBHostCIMessageTypeEndpointDestroy) [_endpoints removeObjectForKey:@(address)];
 }
 
-// Abandons the transfer in flight, reporting it as stopped by the pause, as the headers ask.
+// Abandons the transfer in flight. Nothing is reported for it: the kernel treats a completion
+// sent around a pause as a protocol error and tears the controller down, and it re-points the ring
+// (SetNextTransfer) before using the endpoint again.
 - (void)stopEndpoint:(AUREndpoint *)endpoint {
     if (endpoint.token == 0) return;
     endpoint.token = 0;
-    _callbacks.abort(_callbacks.ctx, endpoint.address);
-    const IOUSBHostCIMessage *current = endpoint.machine.currentTransferMessage;
-    if (current && endpoint.messageCount > 0 && current == endpoint->_messages[0] &&
-        endpoint.machine.endpointState == IOUSBHostCIEndpointStateActive) {
-        NSError *error = nil;
-        if (![endpoint.machine enqueueTransferCompletionForMessage:current
-                                                            status:IOUSBHostCIMessageStatusEndpointStopped
-                                                    transferLength:0
-                                                             error:&error]) {
-            Log(self, 1, NO, [NSString stringWithFormat:@"endpoint %#x stop completion: %@", endpoint.address, error]);
-        }
-    }
     endpoint.messageCount = 0;
+    _callbacks.abort(_callbacks.ctx, endpoint.address);
 }
 
 #pragma mark transfers
@@ -286,7 +277,10 @@ static void InterestHandler(void *refCon, io_service_t service, uint32_t message
             memcpy(setup, &first->data1, 8);  // bmRequestType..wLength, little-endian, as on the wire
             BOOL input = (setup[0] & 0x80) != 0;
             const IOUSBHostCIMessage *next = NextMessage(first);
-            if (!IsValid(next)) return;  // the rest is not written yet; wait for the next doorbell
+            if (!IsValid(next)) {  // the rest is not written yet; wait for the next doorbell
+                Log(self, 1, NO, [NSString stringWithFormat:@"pump: stage after setup not valid: %@", [self describe:next]]);
+                return;
+            }
             const IOUSBHostCIMessage *dataStage = NULL, *statusStage = next;
             if (TypeOf(next) == IOUSBHostCIMessageTypeNormalTransfer) {
                 dataStage = next;
@@ -379,7 +373,8 @@ static void InterestHandler(void *refCon, io_service_t service, uint32_t message
         IOUSBHostCIMessageStatus messageStatus =
             carriesStatus ? (IOUSBHostCIMessageStatus)status : IOUSBHostCIMessageStatusSuccess;
         if (count == 1) messageStatus = (IOUSBHostCIMessageStatus)status;
-        NSUInteger length = isSetup ? 0 : transferred;
+        // Only the data stage moves bytes; SETUP and STATUS complete with 0, or the endpoint halts.
+        NSUInteger length = TypeOf(m) == IOUSBHostCIMessageTypeNormalTransfer ? transferred : 0;
         NSError *error = nil;
         if (![machine enqueueTransferCompletionForMessage:m status:messageStatus transferLength:length error:&error]) {
             Log(self, 2, NO,
