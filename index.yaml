@@ -2,6 +2,26 @@ apiVersion: v1
 entries:
   atomic-usb-remote:
   - apiVersion: v2
+    appVersion: 0.3.0
+    created: "2026-12-13T15:47:19.711798665Z"
+    description: Gateway that lets remote Windows, Linux and Mac computers attach
+      USB devices published by atomic-usb, as if plugged in locally.
+    digest: eb4458bad53c962a455cb5c9cd5bab1ba34d465fdab714eb9387debe09d3cb53
+    home: https://github.com/safewords/atomic-usb-remote
+    keywords:
+    - usb
+    - usbip
+    - usbredir
+    - atomic-usb
+    kubeVersion: '>=1.27.0-0'
+    name: atomic-usb-remote
+    sources:
+    - https://github.com/safewords/atomic-usb-remote
+    type: application
+    urls:
+    - https://github.com/safewords/atomic-usb-remote/releases/download/chart-atomic-usb-remote-0.3.0/atomic-usb-remote-0.3.0.tgz
+    version: 0.3.0
+  - apiVersion: v2
     appVersion: 0.2.0
     created: "2026-12-12T03:10:33.342046094Z"
     description: Gateway that lets remote Windows, Linux and Mac computers attach
@@ -21,4 +41,4 @@ entries:
     urls:
     - https://github.com/safewords/atomic-usb-remote/releases/download/chart-atomic-usb-remote-0.2.0/atomic-usb-remote-0.2.0.tgz
     version: 0.2.0
-generated: "2026-12-12T03:10:33.342052576Z"
+generated: "2026-12-13T15:47:19.711803515Z"
