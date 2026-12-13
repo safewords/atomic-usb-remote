@@ -31,6 +31,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 usbredir-guest = { path = "../crates/usbredir" }
 
+# The management window (`gui`), on the desktops it is for.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+eframe = "0.35"
+
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 usbip-bridge = { path = "../crates/usbip" }
 

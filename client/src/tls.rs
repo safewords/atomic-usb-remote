@@ -104,6 +104,33 @@ pub async fn peek_fingerprint(host: &str, port: u16) -> anyhow::Result<String> {
     seen.context("the gateway presented no certificate")
 }
 
+/// For an `https://` gateway whose certificate the system does not trust (a self-signed one on
+/// the LAN): the certificate's fingerprint, to show before pinning it. `None` when the system
+/// trusts it, or the gateway is not `https://`.
+pub async fn untrusted_fingerprint(gateway: &str) -> anyhow::Result<Option<String>> {
+    let Some(rest) = gateway.strip_prefix("https://") else {
+        return Ok(None);
+    };
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap()),
+        _ => (authority.to_string(), 443),
+    };
+    let system = client_config("")?;
+    let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
+        .await
+        .with_context(|| format!("connecting to {host}:{port}"))?;
+    let name = ServerName::try_from(host.clone()).context("gateway host name")?;
+    if tokio_rustls::TlsConnector::from(system)
+        .connect(name, tcp)
+        .await
+        .is_ok()
+    {
+        return Ok(None);
+    }
+    peek_fingerprint(&host, port).await.map(Some)
+}
+
 /// Accepts exactly one certificate (by SHA-256 of its DER), or with `wanted: None` anything,
 /// remembering what it saw. Handshake signatures are still verified, so whoever answers holds the
 /// certificate's private key.

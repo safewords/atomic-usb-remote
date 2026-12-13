@@ -91,6 +91,16 @@ atomic-usb-remote detach usb-04f9-0042-e78123
 readable by administrators only); the service picks the change up within a second. While another
 holder has the device, the agent waits in line for it.
 
+
+### The management window
+
+`atomic-usb-remote gui` opens a native window (Windows and macOS; no browser involved). It
+does what the commands do: log in to a gateway (showing a self-signed certificate's fingerprint
+to compare before trusting it), list the devices this computer may use with their state, and
+attach or detach them. It edits the same configuration the service reads, so closing it unplugs
+nothing. Changing that configuration needs the same rights as the commands: run it as
+administrator (Windows) or with `sudo` (macOS) when the configuration is the system one.
+
 ## Layout
 
 | | |

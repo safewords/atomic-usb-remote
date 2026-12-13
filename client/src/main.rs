@@ -13,6 +13,8 @@
 
 mod config;
 mod gateway;
+#[cfg(any(windows, target_os = "macos"))]
+mod gui;
 mod host;
 mod service;
 mod supervisor;
@@ -60,6 +62,8 @@ enum Command {
     Doctor,
     /// Run the agent in the foreground (what the service runs).
     Run,
+    /// Open the management window: log in, see devices, attach and detach.
+    Gui,
     /// Install or remove the system service.
     Service {
         #[command(subcommand)]
@@ -97,6 +101,13 @@ fn main() -> anyhow::Result<()> {
         return service::platform::dispatch();
         #[cfg(not(windows))]
         anyhow::bail!("`service run` is only for the Windows service manager; use `run`");
+    }
+    if let Command::Gui = cli.command {
+        // The window must own the main thread (macOS requires it); the GUI runs its own runtime.
+        #[cfg(any(windows, target_os = "macos"))]
+        return gui::run(path);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        anyhow::bail!("the GUI is built for Windows and macOS; use the commands");
     }
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(command(cli.command, path))
@@ -213,6 +224,7 @@ async fn command(command: Command, path: PathBuf) -> anyhow::Result<()> {
             }
             anyhow::ensure!(ok, "some checks failed");
         }
+        Command::Gui => unreachable!("handled before the runtime starts"),
         Command::Run => {
             let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
             tokio::spawn(async move {
@@ -239,27 +251,9 @@ async fn command(command: Command, path: PathBuf) -> anyhow::Result<()> {
 /// For an `https://` gateway whose certificate the system does not trust (a self-signed one on
 /// the LAN): shows its fingerprint and asks whether to pin it. Empty when no pin is needed.
 async fn pin_if_untrusted(gateway: &str) -> anyhow::Result<String> {
-    let Some(rest) = gateway.strip_prefix("https://") else {
+    let Some(seen) = tls::untrusted_fingerprint(gateway).await? else {
         return Ok(String::new());
     };
-    let authority = rest.split('/').next().unwrap_or(rest);
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap()),
-        _ => (authority.to_string(), 443),
-    };
-    let system = tls::client_config("")?;
-    let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
-        .await
-        .with_context(|| format!("connecting to {host}:{port}"))?;
-    let name = rustls::pki_types::ServerName::try_from(host.clone()).context("gateway host name")?;
-    if tokio_rustls::TlsConnector::from(system)
-        .connect(name, tcp)
-        .await
-        .is_ok()
-    {
-        return Ok(String::new());
-    }
-    let seen = tls::peek_fingerprint(&host, port).await?;
     eprintln!("The gateway's certificate is not one this computer trusts (expected on the LAN). Its fingerprint:");
     eprintln!("  {seen}");
     eprintln!("It must match what the cluster reports (`helm status atomic-usb-remote -n atomic-usb` shows how).");
